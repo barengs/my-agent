@@ -1,0 +1,92 @@
+{
+  "version": "1.0.0",
+  "coordinator": {
+    "name": "Ahmad",
+    "slug": "ahmad",
+    "workspace": "/Users/rofi/Develop/harness",
+    "persona_file": "AHMAD.md",
+    "engine": "agy",
+    "model": "Gemini Neon (High)",
+    "mode": "auto"
+  },
+  "user": {
+    "name": "Bos",
+    "handle": "rofi"
+  },
+  "paths": {
+    "projects_root": "/Users/rofi/Develop",
+    "state_dir": "state",
+    "worktree_subdir": ".harness/worktrees"
+  },
+  "limits": {
+    "max_workers": 20,
+    "recommended_active_workers": 5,
+    "stale_pr_days": 14,
+    "stale_issue_days": 30
+  },
+  "engines": {
+    "default": "agy",
+    "worker_default_model": "Gemini Helium (High)",
+    "worker_heavy_model": "Gemini Neon (High)",
+    "profiles": {
+      "agy": {
+        "bin": "agy",
+        "mode_flag": "--mode",
+        "default_mode": "auto",
+        "model_flag": "--model",
+        "resume_flag": "--conversation",
+        "print_flag": "--print",
+        "interactive_prompt_flag": "--prompt-interactive",
+        "supports_server": true
+      },
+      "opencode": {
+        "bin": "opencode",
+        "mode_flag": null,
+        "default_mode": null,
+        "model_flag": "--model",
+        "resume_flag": "--session",
+        "print_flag": "run",
+        "interactive_prompt_flag": null,
+        "supports_server": false
+      },
+      "claude": {
+        "bin": "claude",
+        "mode_flag": null,
+        "default_mode": null,
+        "model_flag": "--model",
+        "resume_flag": "--resume",
+        "print_flag": "-p",
+        "interactive_prompt_flag": null,
+        "supports_server": false
+      }
+    }
+  },
+  "guardrails": {
+    "require_approval_for": [
+      "push_public_or_protected_branch",
+      "create_or_merge_pr",
+      "create_or_comment_github_issue",
+      "deploy_or_publish",
+      "database_migration",
+      "touch_production_data"
+    ],
+    "screen_recording_safe": false,
+    "never_expose_secrets": true
+  },
+  "herdr": {
+    "config_dir": "~/.config/herdr-app",
+    "auto_refresh_minutes": 5
+  },
+  "github": {
+    "enabled": true,
+    "repos": [
+      "barengs/compro-umi",
+      "barengs/genmatika",
+      "barengs/ruang-modal",
+      "barengs/skorplus",
+      "barengs/taoh",
+      "barengs/web-fakultas",
+      "grapedjuice/ytm-rs"
+    ]
+  }
+}

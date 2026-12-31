@@ -1,0 +1,16 @@
+# Runtime state & logs (local to this machine)
+state/*.json
+state/*.jsonl
+state/*.log
+logs/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# OS & editor junk
+.DS_Store
+.vscode/
+.idea/
+*.swp
