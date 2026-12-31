@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "size": 380,
+  "palette": [
+    {
+      "title": "Ahmad: Buka Inbox",
+      "command": "mod.open",
+      "args": { "name": "ahmad-harness" },
+      "group": "Harness",
+      "words": "inbox keputusan ahmad harness"
+    }
+  ]
+}
