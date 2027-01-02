@@ -70,6 +70,19 @@ export async function fetchStats(days = 7) {
   return runHarnessJson("tracker.py", ["stats", "--days", String(days), "--json"]);
 }
 
+export async function fetchUsage(days = 7, refreshQuota = false) {
+  const args = ["summary", "--days", String(days), "--json"];
+  if (refreshQuota) args.push("--refresh-quota");
+  return runHarnessJson("usage.py", args);
+}
+
+export function fmtTokens(n) {
+  const v = Number(n || 0);
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)} jt`;
+  if (v >= 1_000) return `${(v / 1_000).toFixed(1)} rb`;
+  return String(Math.round(v));
+}
+
 export async function fetchPRs() {
   return runHarnessJson("sync_github.py", ["prs", "--json"]);
 }

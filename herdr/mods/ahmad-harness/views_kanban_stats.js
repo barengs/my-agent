@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
 import { closeOverlay, props, run, setShared, theme } from "herdr";
-import { sendToCoordinator, trackerClose, trackerFormatPrompt, workerNeedsApproval } from "./api.js";
+import { fmtTokens, sendToCoordinator, trackerClose, trackerFormatPrompt, workerNeedsApproval } from "./api.js";
 import { PALETTE, badge, kpiCard, overlayHeader, phaseColors, pillButton, sectionTitle, statusColors } from "./ui.js";
 
 export function renderKanban(self, cx) {
@@ -375,6 +375,16 @@ export function renderStats(self, cx) {
     kpi: { active_workers: 0, workers_started: 0, items_done: 0, inbox_added: 0, inbox_done: 0, inbox_open: 0 },
     daily: {},
   };
+  const usage = self.data.usage || null;
+  const uPeriod = usage?.period || { total_tokens: 0, input_tokens: 0, cache_read_tokens: 0, output_tokens: 0, turns: 0, est_cost_usd: 0 };
+  const uModels = usage?.models_period || [];
+  const uDaily = Object.entries(usage?.daily || {});
+  const maxTokDay = Math.max(1, ...uDaily.map(([, d]) => d.total_tokens || 0));
+  const maxModelTok = Math.max(1, ...uModels.map((m) => m.total_tokens || 0));
+  const q5h = usage?.quota?.gemini_5h;
+  const q7d = usage?.quota?.gemini_weekly;
+  const qColor = (rem) => (rem <= 20 ? PALETTE.red : rem <= 45 ? PALETTE.orange : PALETTE.green);
+
   const k = st.kpi;
   const dailyEntries = Object.entries(st.daily || {});
   const maxVal = Math.max(
@@ -396,13 +406,19 @@ export function renderStats(self, cx) {
     .child(
       overlayHeader(
         "RINGKASAN",
-        `Statistik ${days} hari terakhir · Koordinator ${cfg?.coordinator?.name || "Ahmad"}`,
+        `${days} hari terakhir · ${usage?.sessions_scanned || 0} sesi dipindai · est. biaya = setara harga API, bukan tagihan`,
         t,
         [
           pillButton("st-7", "7 HARI", { active: days === 7, t, onClick: (_e, cx) => setRange(7, cx) }),
           pillButton("st-14", "14 HARI", { active: days === 14, t, onClick: (_e, cx) => setRange(14, cx) }),
           pillButton("st-30", "30 HARI", { active: days === 30, t, onClick: (_e, cx) => setRange(30, cx) }),
-          pillButton("st-ref", "↻", { t, onClick: (_e, cx) => self.reload(cx) }),
+          pillButton("st-ref", "↻", {
+            t,
+            onClick: (_e, cx) => {
+              self.forceQuotaRefresh = true;
+              self.reload(cx);
+            },
+          }),
         ],
         close
       )
@@ -415,53 +431,199 @@ export function renderStats(self, cx) {
         .overflow_y_scrollbar()
         .p(16)
         .gap(14)
+        // Row 1: Token & Live Quota + Harness KPIs
         .child(
           h_flex()
             .gap(10)
-            .child(kpiCard("sk-act", "WORKER AKTIF", `${k.active_workers}/${cfg?.limits?.max_workers || 20}`, "slot terpakai", t.accent, t))
-            .child(kpiCard("sk-run", "WORKER DIJALANKAN", k.workers_started, `dalam ${days} hari`, t.working, t))
-            .child(kpiCard("sk-done", "ITEM SELESAI", k.items_done, `dalam ${days} hari`, t.done, t))
-            .child(kpiCard("sk-inb", "INBOX MASUK / SELESAI", `${k.inbox_added} / ${k.inbox_done}`, `${k.inbox_open} masih buka`, t.blocked, t))
-            .child(kpiCard("sk-pr", "PR TERBUKA", (self.data.prs?.prs || []).length, "tersimpan dari gh", null, t))
-            .child(kpiCard("sk-iss", "ISSUE TERBUKA", (self.data.issues?.issues || []).length, "tersimpan dari gh", null, t))
+            .child(
+              kpiCard(
+                "sk-tok",
+                `TOKEN (${days} HARI)`,
+                fmtTokens(uPeriod.total_tokens),
+                `~$${Number(uPeriod.est_cost_usd || 0).toFixed(2)} · ${uPeriod.turns || 0}x`,
+                PALETTE.pink,
+                t
+              )
+            )
+            .child(
+              kpiCard(
+                "sk-q5h",
+                "KUOTA 5 JAM",
+                q5h ? `${Number(q5h.remaining_pct).toFixed(0)}%` : "-",
+                q5h ? `sisa · reset ${q5h.reset_in}` : "tidak tersedia",
+                q5h ? qColor(Number(q5h.remaining_pct)) : t.border,
+                t
+              )
+            )
+            .child(
+              kpiCard(
+                "sk-q7d",
+                "KUOTA 7 HARI",
+                q7d ? `${Number(q7d.remaining_pct).toFixed(0)}%` : "-",
+                q7d ? `sisa · reset ${q7d.reset_in}` : "tidak tersedia",
+                q7d ? qColor(Number(q7d.remaining_pct)) : t.border,
+                t
+              )
+            )
+            .child(kpiCard("sk-act", "WORKER AKTIF", `${k.active_workers}/${cfg?.limits?.max_workers || 20}`, `${k.workers_started} dijalankan`, PALETTE.lime, t))
+            .child(kpiCard("sk-done", "ITEM SELESAI", k.items_done, `dalam ${days} hari`, PALETTE.green, t))
+            .child(kpiCard("sk-inb", "INBOX", `${k.inbox_added} / ${k.inbox_done}`, `${k.inbox_open} buka`, PALETTE.cyan, t))
         )
+        // Row 2: Token per Day Chart + Breakdown per Model
+        .child(
+          h_flex()
+            .gap(12)
+            .child(
+              v_flex()
+                .flex_1()
+                .min_w(0)
+                .p(14)
+                .gap(10)
+                .rounded(4)
+                .bg(t.surface)
+                .border_1()
+                .border_color(PALETTE.pink)
+                .child(
+                  h_flex()
+                    .justify_between()
+                    .items_center()
+                    .child(div().text_size(12.5).font_bold().text_color(PALETTE.pink).child("Token per Hari"))
+                    .child(
+                      div()
+                        .text_size(10.5)
+                        .text_color(t.muted)
+                        .child(`in ${fmtTokens(uPeriod.input_tokens)} · cache ${fmtTokens(uPeriod.cache_read_tokens)} · out ${fmtTokens(uPeriod.output_tokens)}`)
+                    )
+                )
+                .when(uDaily.length === 0, (el) =>
+                  el.child(div().p(16).text_size(12).text_color(t.dim).child("Belum ada log token pada rentang waktu ini."))
+                )
+                .when(uDaily.length > 0, (el) =>
+                  el.child(
+                    h_flex()
+                      .h(160)
+                      .gap(8)
+                      .items_end()
+                      .pt(10)
+                      .children(
+                        uDaily.map(([day, d]) => {
+                          const hPx = Math.max(6, Math.round(((d.total_tokens || 0) / maxTokDay) * 115));
+                          return v_flex()
+                            .id(`tok-bar-${day}`)
+                            .flex_1()
+                            .items_center()
+                            .gap(4)
+                            .child(div().text_size(9).text_color(t.muted).child(fmtTokens(d.total_tokens)))
+                            .child(
+                              div()
+                                .w_full()
+                                .max_w(44)
+                                .h(hPx)
+                                .rounded_t(2)
+                                .bg(PALETTE.pink)
+                                .tooltip(`${day}: ${fmtTokens(d.total_tokens)} (~$${Number(d.est_cost_usd || 0).toFixed(2)}, ${d.turns}x)`)
+                            )
+                            .child(div().text_size(10).text_color(t.dim).child(day.slice(5)));
+                        })
+                      )
+                  )
+                )
+            )
+            .child(
+              v_flex()
+                .w(360)
+                .flex_none()
+                .p(14)
+                .gap(8)
+                .rounded(4)
+                .bg(t.surface)
+                .border_1()
+                .border_color(PALETTE.cyan)
+                .child(div().text_size(12.5).font_bold().text_color(PALETTE.cyan).child(`Breakdown per Model (${days} Hari)`))
+                .when(uModels.length === 0, (el) =>
+                  el.child(div().p(12).text_size(11.5).text_color(t.dim).child("Belum ada data model."))
+                )
+                .children(
+                  uModels.map((m, idx) => {
+                    const pct = Math.max(4, Math.round((m.total_tokens / maxModelTok) * 100));
+                    const barCol = m.label.toLowerCase().includes("neon")
+                      ? PALETTE.pink
+                      : m.label.toLowerCase().includes("helium")
+                        ? PALETTE.cyan
+                        : m.label.toLowerCase().includes("carbon")
+                          ? PALETTE.violet
+                          : PALETTE.lime;
+                    return v_flex()
+                      .id(`mod-row-${idx}`)
+                      .p(8)
+                      .gap(4)
+                      .rounded(3)
+                      .bg(t.chrome)
+                      .border_1()
+                      .border_color(t.border)
+                      .child(
+                        h_flex()
+                          .justify_between()
+                          .items_center()
+                          .child(div().text_size(11.5).font_bold().text_color(t.foreground).child(m.label))
+                          .child(div().text_size(11).font_bold().text_color(barCol).child(`${fmtTokens(m.total_tokens)} · ~$${Number(m.est_cost_usd || 0).toFixed(2)}`))
+                      )
+                      .child(
+                        h_flex()
+                          .w_full()
+                          .h(5)
+                          .rounded(1)
+                          .bg(t.raised)
+                          .child(div().w(`${pct}%`).h_full().rounded(1).bg(barCol))
+                      )
+                      .child(
+                        div()
+                          .text_size(9.5)
+                          .text_color(t.dim)
+                          .child(`${m.turns}x · in ${fmtTokens(m.input_tokens)} · cache ${fmtTokens(m.cache_read_tokens)} · out ${fmtTokens(m.output_tokens)}`)
+                      );
+                  })
+                )
+            )
+        )
+        // Row 3: Worker & Inbox Activity Chart
         .child(
           v_flex()
             .p(14)
             .gap(10)
-            .rounded(9)
+            .rounded(4)
             .bg(t.surface)
             .border_1()
             .border_color(t.border)
-            .child(div().text_size(13).font_bold().child("Aktivitas Harian (Worker Dibuat vs Selesai & Inbox)"))
+            .child(div().text_size(12.5).font_bold().child("Aktivitas Harness Harian (Worker Dibuat vs Selesai & Inbox)"))
             .when(dailyEntries.length === 0, (el) =>
-              el.child(div().p(16).text_size(12).text_color(t.dim).child("Belum ada aktivitas tercatat pada rentang waktu ini."))
+              el.child(div().p(12).text_size(12).text_color(t.dim).child("Belum ada aktivitas tercatat pada rentang waktu ini."))
             )
             .when(dailyEntries.length > 0, (el) =>
               el.child(
                 h_flex()
-                  .h(180)
+                  .h(140)
                   .gap(12)
                   .items_end()
-                  .pt(12)
+                  .pt(8)
                   .children(
                     dailyEntries.map(([day, d]) => {
-                      const hBar = (n) => Math.max(4, Math.round(((n || 0) / maxVal) * 120));
+                      const hBar = (n) => Math.max(4, Math.round(((n || 0) / maxVal) * 95));
                       return v_flex()
                         .id(`bar-${day}`)
                         .flex_1()
                         .items_center()
-                        .gap(6)
+                        .gap(5)
                         .child(
                           h_flex()
                             .gap(4)
                             .items_end()
-                            .h(130)
-                            .child(div().w(14).h(hBar(d.created)).rounded_t(4).bg(t.accent).tooltip(`Dibuat: ${d.created}`))
-                            .child(div().w(14).h(hBar(d.done)).rounded_t(4).bg(t.done).tooltip(`Selesai: ${d.done}`))
-                            .child(div().w(14).h(hBar(d.inbox_in)).rounded_t(4).bg(t.blocked).tooltip(`Inbox masuk: ${d.inbox_in}`))
+                            .h(100)
+                            .child(div().w(14).h(hBar(d.created)).rounded_t(2).bg(PALETTE.lime).tooltip(`Dibuat: ${d.created}`))
+                            .child(div().w(14).h(hBar(d.done)).rounded_t(2).bg(PALETTE.green).tooltip(`Selesai: ${d.done}`))
+                            .child(div().w(14).h(hBar(d.inbox_in)).rounded_t(2).bg(PALETTE.cyan).tooltip(`Inbox masuk: ${d.inbox_in}`))
                         )
-                        .child(div().text_size(10.5).text_color(t.dim).child(day.slice(5)));
+                        .child(div().text_size(10).text_color(t.dim).child(day.slice(5)));
                     })
                   )
               )
@@ -469,12 +631,12 @@ export function renderStats(self, cx) {
             .child(
               h_flex()
                 .gap(14)
-                .pt(6)
-                .text_size(11)
+                .pt(4)
+                .text_size(10.5)
                 .text_color(t.muted)
-                .child(h_flex().gap(5).items_center().child(div().size(10).rounded(2).bg(t.accent)).child("Worker dibuat"))
-                .child(h_flex().gap(5).items_center().child(div().size(10).rounded(2).bg(t.done)).child("Item selesai"))
-                .child(h_flex().gap(5).items_center().child(div().size(10).rounded(2).bg(t.blocked)).child("Inbox masuk"))
+                .child(h_flex().gap(5).items_center().child(div().size(9).rounded(2).bg(PALETTE.lime)).child("Worker dibuat"))
+                .child(h_flex().gap(5).items_center().child(div().size(9).rounded(2).bg(PALETTE.green)).child("Item selesai"))
+                .child(h_flex().gap(5).items_center().child(div().size(9).rounded(2).bg(PALETTE.cyan)).child("Inbox masuk"))
             )
         )
     );

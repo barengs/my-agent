@@ -4,6 +4,7 @@ import { run, setShared, shared, theme } from "herdr";
 import {
   findCoordinatorTerminal,
   findWorkerPane,
+  fmtTokens,
   launchCoordinatorTab,
   openHarnessOverlay,
   sendToCoordinator,
@@ -220,33 +221,44 @@ export function renderBoard(self, cx) {
                   })
                 )
             )
-            // KPI Row 1: WORKER (lime border + 20-segment bar) & ENGINE/ACTIVE (pink border)
+            // KPI Row 1: WORKER (lime border + 20-segment bar) & TOKEN HARI INI (pink border)
             .child(
-              h_flex()
-                .gap(8)
-                .child(
-                  kpiCard(
-                    "kpi-workers",
-                    "WORKER",
-                    `${s.active_workers}/${s.max_workers}`,
-                    `${s.active_workers} item buka`,
-                    PALETTE.lime,
-                    t,
-                    () => openHarnessOverlay("kanban"),
-                    segmentedBar(s.active_workers, s.max_workers, t)
+              (() => {
+                const uToday = self.data.usage?.today;
+                const topModels = (self.data.usage?.models_today || [])
+                  .slice(0, 2)
+                  .map((m) => `${m.label.split(" ")[0]} ${fmtTokens(m.total_tokens)}`)
+                  .join(" · ");
+                const tokVal = uToday ? fmtTokens(uToday.total_tokens) : "0";
+                const tokSub = uToday
+                  ? `~$${Number(uToday.est_cost_usd || 0).toFixed(2)} · ${uToday.turns || 0}x${topModels ? ` · ${topModels}` : ""}`
+                  : "memuat log token...";
+                return h_flex()
+                  .gap(8)
+                  .child(
+                    kpiCard(
+                      "kpi-workers",
+                      "WORKER",
+                      `${s.active_workers}/${s.max_workers}`,
+                      `${s.active_workers} item buka`,
+                      PALETTE.lime,
+                      t,
+                      () => openHarnessOverlay("kanban"),
+                      segmentedBar(s.active_workers, s.max_workers, t)
+                    )
                   )
-                )
-                .child(
-                  kpiCard(
-                    "kpi-engine",
-                    "ENGINE UTAMA",
-                    (cfg?.coordinator?.engine || "agy").toUpperCase(),
-                    `${cfg?.coordinator?.model || "Gemini Neon"}`,
-                    PALETTE.pink,
-                    t,
-                    () => openHarnessOverlay("stats")
-                  )
-                )
+                  .child(
+                    kpiCard(
+                      "kpi-tokens-today",
+                      "TOKEN HARI INI",
+                      tokVal,
+                      tokSub,
+                      PALETTE.pink,
+                      t,
+                      () => openHarnessOverlay("stats")
+                    )
+                  );
+              })()
             )
             // KPI Row 2: PR PERLU REVIEW (cyan) & ISSUE (cyan)
             .child(
@@ -263,35 +275,68 @@ export function renderBoard(self, cx) {
                   )
                 )
             )
-            // Engine & quota status strip
+            // Live Antigravity Quota bar (BENSIN · KUOTA)
             .child(
-              v_flex()
-                .p(8)
-                .gap(4)
-                .rounded(3)
-                .bg(t.surface)
-                .border_1()
-                .border_color(t.border)
-                .child(
-                  h_flex()
-                    .justify_between()
-                    .child(div().text_size(9.5).font_bold().text_color(t.dim).child("ANTIGRAVITY · GOOGLE AI PRO"))
-                    .child(div().text_size(9.5).font_bold().text_color(PALETTE.green).child(`SLOT SARAN ${cfg?.limits?.recommended_active_workers || 5} AKTIF`))
-                )
-                .child(
-                  h_flex()
-                    .w_full()
-                    .h(5)
-                    .rounded(1)
-                    .bg(t.raised)
+              (() => {
+                const q = self.data.usage?.quota;
+                const q5h = q?.gemini_5h;
+                const q7d = q?.gemini_weekly;
+                const barColor = (rem) => (rem <= 20 ? PALETTE.red : rem <= 45 ? PALETTE.orange : PALETTE.green);
+                const quotaRow = (label, bucket) => {
+                  const rem = bucket ? Number(bucket.remaining_pct ?? 0) : null;
+                  const col = rem === null ? t.dim : barColor(rem);
+                  return v_flex()
+                    .gap(3)
                     .child(
-                      div()
-                        .w(`${Math.min(100, Math.max(8, Math.round((s.active_workers / Math.max(1, cfg?.limits?.recommended_active_workers || 5)) * 100)))}%`)
-                        .h_full()
-                        .rounded(1)
-                        .bg(PALETTE.green)
+                      h_flex()
+                        .justify_between()
+                        .child(div().text_size(9.5).font_bold().text_color(t.muted).child(label))
+                        .child(
+                          div()
+                            .text_size(9.5)
+                            .font_bold()
+                            .text_color(col)
+                            .child(bucket ? `sisa ${rem.toFixed(0)}% · reset ${bucket.reset_in}` : "memuat...")
+                        )
                     )
-                )
+                    .child(
+                      h_flex()
+                        .w_full()
+                        .h(5)
+                        .rounded(1)
+                        .bg(t.raised)
+                        .child(
+                          div()
+                            .w(`${rem === null ? 0 : Math.max(2, Math.min(100, Math.round(rem)))}%`)
+                            .h_full()
+                            .rounded(1)
+                            .bg(col)
+                        )
+                    );
+                };
+                return v_flex()
+                  .id("board-quota-box")
+                  .p(9)
+                  .gap(6)
+                  .rounded(3)
+                  .bg(t.surface)
+                  .border_1()
+                  .border_color(t.border)
+                  .cursor_pointer()
+                  .hover((s2) => s2.border_color(PALETTE.cyan))
+                  .on_click((_e, cx) => {
+                    self.forceQuotaRefresh = true;
+                    self.reload(cx);
+                  })
+                  .child(
+                    h_flex()
+                      .justify_between()
+                      .child(div().text_size(9.5).font_bold().text_color(t.dim).child("BENSIN · KUOTA ANTIGRAVITY"))
+                      .child(div().text_size(9).text_color(t.dim).child("klik refresh ↻"))
+                  )
+                  .child(quotaRow("GEMINI 5 JAM", q5h))
+                  .child(quotaRow("GEMINI 7 HARI", q7d));
+              })()
             )
         )
         // Micro status line
@@ -577,6 +622,9 @@ export function renderWorker(self, cx) {
     .when(Boolean(worker), (el) => {
       const isApproval = workerNeedsApproval(worker);
       const livePane = findWorkerPane(worker);
+      const wUsage = self.data.usage?.by_worker?.[worker.id] || null;
+      const ctxPct = wUsage ? Number(wUsage.context_pct || 0) : 0;
+      const ctxColor = ctxPct >= 80 ? PALETTE.red : ctxPct >= 55 ? PALETTE.orange : PALETTE.green;
       const st = isApproval ? statusColors("needs_approval", t) : statusColors(worker.status, t);
       const ph = phaseColors(worker.phase, t);
       const history = (worker.history || []).slice().reverse();
@@ -721,7 +769,40 @@ export function renderWorker(self, cx) {
                 .child(
                   h_flex()
                     .gap(8)
-                    .child(kpiCard("wk-eng", "ENGINE", (worker.engine || "agy").toUpperCase(), worker.model || "-", PALETTE.pink, t))
+                    .child(
+                      kpiCard(
+                        "wk-tok",
+                        "TOKEN SESI",
+                        wUsage ? fmtTokens(wUsage.total_tokens) : "-",
+                        wUsage ? `~$${Number(wUsage.est_cost_usd || 0).toFixed(2)} · ${wUsage.turns}x · ${wUsage.model_label}` : `${(worker.engine || "agy").toUpperCase()} · ${worker.model || "-"}`,
+                        PALETTE.pink,
+                        t
+                      )
+                    )
+                    .child(
+                      kpiCard(
+                        "wk-ctx",
+                        "KONTEKS",
+                        wUsage ? `${ctxPct.toFixed(1)}%` : "-",
+                        wUsage ? `${fmtTokens(wUsage.context_tokens)} / ${fmtTokens(wUsage.context_window)}` : `${worker.branch || "-"}`,
+                        wUsage ? ctxColor : PALETTE.cyan,
+                        t,
+                        null,
+                        wUsage
+                          ? h_flex()
+                              .w_full()
+                              .h(5)
+                              .rounded(1)
+                              .bg(t.raised)
+                              .child(div().w(`${Math.max(2, Math.min(100, Math.round(ctxPct)))}%`).h_full().rounded(1).bg(ctxColor))
+                          : null
+                      )
+                    )
+                )
+                .child(
+                  h_flex()
+                    .gap(8)
+                    .child(kpiCard("wk-eng", "ENGINE", (worker.engine || "agy").toUpperCase(), worker.model || "-", null, t))
                     .child(kpiCard("wk-br", "BRANCH", worker.branch || "-", worker.repo || "-", PALETTE.cyan, t))
                 )
                 .when(Boolean(worker.last_report), (el3) =>
@@ -755,7 +836,9 @@ export function renderWorker(self, cx) {
                       ["Worktree", worker.worktree_path || "-"],
                       ["Branch", `${worker.branch || "-"} ← ${worker.base_branch || "main"}`],
                       ["Engine", `${worker.engine || "agy"} (${worker.model || "-"})`],
-                      ["Session ID", worker.conversation_id || "-"],
+                      ["Token Sesi", wUsage ? `${fmtTokens(wUsage.total_tokens)} (in ${fmtTokens(wUsage.input_tokens)} · cache ${fmtTokens(wUsage.cache_read_tokens)} · out ${fmtTokens(wUsage.output_tokens)})` : "-"],
+                      ["Est. API", wUsage ? `~$${Number(wUsage.est_cost_usd || 0).toFixed(2)} (${wUsage.turns}x panggilan)` : "-"],
+                      ["Session ID", worker.conversation_id || wUsage?.conversation_id || "-"],
                       ["PR", worker.pr_number || "-"],
                     ].map(([k, v]) =>
                       h_flex()

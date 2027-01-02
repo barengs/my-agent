@@ -88,5 +88,17 @@
       "barengs/web-fakultas",
       "grapedjuice/ytm-rs"
     ]
+  },
+  "usage": {
+    "brain_dir": "~/.gemini/antigravity-cli/brain",
+    "context_window_default": 1000000,
+    "quota_cache_seconds": 60,
+    "model_rates_per_1m": {
+      "neon": { "input": 2.5, "cache_read": 0.25, "output": 15.0 },
+      "carbon": { "input": 5.0, "cache_read": 0.5, "output": 25.0 },
+      "helium": { "input": 0.5, "cache_read": 0.05, "output": 3.0 },
+      "hydrogen": { "input": 0.25, "cache_read": 0.025, "output": 1.5 },
+      "default": { "input": 1.5, "cache_read": 0.15, "output": 8.0 }
+    }
   }
 }

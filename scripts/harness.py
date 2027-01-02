@@ -174,6 +174,8 @@ def main() -> int:
         "sync": ("sync_github.py", ["sync"] + rest),
         "prs": ("sync_github.py", ["prs"] + rest),
         "issues": ("sync_github.py", ["issues"] + rest),
+        "usage": ("usage.py", rest or ["summary"]),
+        "quota": ("usage.py", ["quota"] + rest),
     }
     if cmd in passthrough:
         script_name, script_args = passthrough[cmd]

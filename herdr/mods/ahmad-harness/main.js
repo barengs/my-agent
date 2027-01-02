@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { InputState } from "gpui-base";
-import { checking, closeOverlay, props, watchFolder } from "herdr";
+import { checking, closeOverlay, props, watchFolder, window } from "herdr";
 import {
   DEFAULT_CONFIG,
   STATE_DIR,
@@ -10,6 +10,7 @@ import {
   fetchKanban,
   fetchPRs,
   fetchStats,
+  fetchUsage,
   loadHarnessConfig,
 } from "./api.js";
 import { renderBoard, renderWorker } from "./views_side.js";
@@ -39,6 +40,7 @@ export default class AhmadHarness extends View {
     this.kanbanWorkerId = null;
     this.data = {
       board: null,
+      usage: null,
       inbox: { items: [] },
       kanban: null,
       stats: null,
@@ -65,6 +67,14 @@ export default class AhmadHarness extends View {
     if (checking()) return;
 
     this.reload(cx);
+
+    // Gentle 60s refresh for token logs & live quota when window is visible
+    if (this.view === "board" || this.view === "worker" || this.view === "stats") {
+      cx.timer.every(60000, (cx) => {
+        if (window()?.visible === false) return;
+        this.reload(cx);
+      });
+    }
 
     // Watch harness state directory so every panel updates live with zero busy-polling
     this.watch = null;
@@ -110,7 +120,15 @@ export default class AhmadHarness extends View {
     this.cfg = await loadHarnessConfig();
     const v = this.view;
     try {
-      if (v === "board" || v === "worker" || v === "sidebar") {
+      if (v === "board" || v === "worker") {
+        const [board, usage] = await Promise.all([
+          fetchBoard(),
+          fetchUsage(7, Boolean(this.forceQuotaRefresh)).catch(() => this.data.usage),
+        ]);
+        this.forceQuotaRefresh = false;
+        this.data.board = board;
+        this.data.usage = usage;
+      } else if (v === "sidebar") {
         this.data.board = await fetchBoard();
       } else if (v === "inbox") {
         this.data.inbox = await fetchInbox(false);
@@ -121,12 +139,15 @@ export default class AhmadHarness extends View {
       } else if (v === "kanban") {
         this.data.kanban = await fetchKanban();
       } else if (v === "stats") {
-        const [stats, prs, issues] = await Promise.all([
+        const [stats, usage, prs, issues] = await Promise.all([
           fetchStats(this.statsDays),
+          fetchUsage(this.statsDays, Boolean(this.forceQuotaRefresh)).catch(() => this.data.usage),
           fetchPRs().catch(() => ({ prs: [] })),
           fetchIssues().catch(() => ({ issues: [] })),
         ]);
+        this.forceQuotaRefresh = false;
         this.data.stats = stats;
+        this.data.usage = usage;
         this.data.prs = prs;
         this.data.issues = issues;
       }
